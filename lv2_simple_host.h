@@ -93,7 +93,7 @@ public:
     ~URIDMap();
     
     LV2_URID map_uri(const char* uri);
-    const char* unmap_uri(LV2_URID urid);
+    const char* unmap_uri(LV2_URID urid) const;
     
     LV2_Feature* urid_map_feature();
     LV2_Feature* urid_unmap_feature();
@@ -224,6 +224,31 @@ public:
     void send_atom_uri(uint32_t port_index, const char* property_uri, const char* uri);
     void send_atom_float(uint32_t port_index, const char* property_uri, float value);
     void send_atom_int(uint32_t port_index, const char* property_uri, int32_t value);
+    
+    // Reading atom output
+    // Callback for processing each atom event in a sequence
+    typedef void (*AtomEventCallback)(void* user_data, 
+                                      uint64_t frames,
+                                      const LV2_Atom* atom);
+    
+    void read_atom_sequence(uint32_t port_index, AtomEventCallback callback, void* user_data);
+    
+    // Helper to read patch:Set messages from atom output
+    struct AtomProperty {
+        std::string property_uri;
+        LV2_URID value_type;
+        const void* value_data;
+        uint32_t value_size;
+    };
+    
+    bool read_patch_set(const LV2_Atom* atom, AtomProperty& prop);
+    
+    // Get atom type URI for debugging/display
+    const char* get_atom_type_uri(LV2_URID type) const;
+    
+    // Get raw atom buffer for advanced usage
+    const uint8_t* get_atom_buffer(uint32_t port_index) const;
+    uint32_t get_atom_buffer_size(uint32_t port_index) const;
     
     // Properties (complex types: PATH, STRING, URI, etc.)
     bool has_property(const char* property_uri) const;

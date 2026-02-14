@@ -11,6 +11,7 @@
 
 #include <lv2/lv2plug.in/ns/ext/patch/patch.h>
 #include <lv2/lv2plug.in/ns/ext/parameters/parameters.h>
+#include <lv2/lv2plug.in/ns/ext/atom/util.h>
 
 namespace LV2SimpleHost {
 
@@ -62,7 +63,7 @@ LV2_URID URIDMap::map_uri(const char* uri) {
     return id;
 }
 
-const char* URIDMap::unmap_uri(LV2_URID urid) {
+const char* URIDMap::unmap_uri(LV2_URID urid) const {
     auto it = _id_to_uri.find(urid);
     return (it != _id_to_uri.end()) ? it->second.c_str() : nullptr;
 }
@@ -419,6 +420,92 @@ void LV2Plugin::send_atom_int(uint32_t port_index, const char* property_uri, int
     
     forge_patch_set(port.atom_buffer, port.atom_buffer_size,
                    property_uri, int_type, sizeof(int32_t), &value);
+}
+
+void LV2Plugin::read_atom_sequence(uint32_t port_index, AtomEventCallback callback, void* user_data) {
+    if (port_index >= _ports.size() || !callback) {
+        return;
+    }
+    
+    auto& port = _ports[port_index];
+    if (!port.atom_buffer || !(port.type_flags & PORT_ATOM) || !(port.type_flags & PORT_OUTPUT)) {
+        return;
+    }
+    
+    const LV2_Atom_Sequence* seq = (const LV2_Atom_Sequence*)port.atom_buffer;
+    
+    // Iterate through all events in the sequence
+    LV2_ATOM_SEQUENCE_FOREACH(seq, ev) {
+        callback(user_data, ev->time.frames, &ev->body);
+    }
+}
+
+bool LV2Plugin::read_patch_set(const LV2_Atom* atom, AtomProperty& prop) {
+    if (!atom) return false;
+    
+    // Check if it's an Object/Blank atom
+    if (atom->type != _urid_map.urids().atom_Object && 
+        atom->type != _urid_map.urids().atom_Blank) {
+        return false;
+    }
+    
+    const LV2_Atom_Object* obj = (const LV2_Atom_Object*)atom;
+    
+    // Check if it's a patch:Set message
+    if (obj->body.otype != _urid_map.urids().patch_Set) {
+        return false;
+    }
+    
+    // Extract property and value
+    const LV2_Atom* property = nullptr;
+    const LV2_Atom* value = nullptr;
+    
+    lv2_atom_object_get(obj,
+                       _urid_map.urids().patch_property, &property,
+                       _urid_map.urids().patch_value, &value,
+                       0);
+    
+    if (!property || !value) {
+        return false;
+    }
+    
+    // Property should be a URID
+    if (property->type != _urid_map.urids().atom_URID) {
+        return false;
+    }
+    
+    LV2_URID prop_urid = ((const LV2_Atom_URID*)property)->body;
+    const char* prop_uri = _urid_map.unmap_uri(prop_urid);
+    
+    if (!prop_uri) {
+        return false;
+    }
+    
+    // Fill in the result
+    prop.property_uri = prop_uri;
+    prop.value_type = value->type;
+    prop.value_size = value->size;
+    prop.value_data = LV2_ATOM_BODY_CONST(value);
+    
+    return true;
+}
+
+const uint8_t* LV2Plugin::get_atom_buffer(uint32_t port_index) const {
+    if (port_index < _ports.size()) {
+        return _ports[port_index].atom_buffer;
+    }
+    return nullptr;
+}
+
+uint32_t LV2Plugin::get_atom_buffer_size(uint32_t port_index) const {
+    if (port_index < _ports.size()) {
+        return _ports[port_index].atom_buffer_size;
+    }
+    return 0;
+}
+
+const char* LV2Plugin::get_atom_type_uri(LV2_URID type) const {
+    return _urid_map.unmap_uri(type);
 }
 
 bool LV2Plugin::has_property(const char* property_uri) const {

@@ -66,13 +66,68 @@ int main () {
         
         // Example property URI (check plugin documentation for actual URI)
         const char* model_property = "http://github.com/mikeoliphant/neural-amp-modeler-lv2#model";
-        const char* model_path = "/home/user/models/my_amp_model.nam";
+        const char* model_path = "/home/djshaji/Downloads/VOX AC30_4 1961 Fawn EF86/VX 304 NR Crunch BAL CAB.nam";
         
         plugin.send_atom_path(control_port, model_property, model_path);
         printf("Sent path: %s\n", model_path);
         printf("Property: %s\n", model_property);
         printf("\nNote: Run plugin.run() to process the message\n");
     }
+
+    
+    float in [513];
+    float out[513];
+    plugin.connect_audio_port(plugin.port_index("input"), in);
+    plugin.connect_audio_port(plugin.port_index("output"), out);
+    plugin.run(512);
+
+    // Example: Read atom output from notify port
+    printf("\n=== Example: Reading atom output ===\n");
+    uint32_t notify_port = plugin.port_index("notify");
+    if (notify_port != UINT32_MAX && plugin.is_atom_port(notify_port)) {
+        printf("Reading atom messages from port %u (%s)\n", 
+               notify_port, plugin.port_symbol(notify_port));
+        
+        // Define callback to handle each atom event
+        auto atom_callback = [](void* data, uint64_t frames, const LV2_Atom* atom) {
+            LV2Plugin* p = (LV2Plugin*)data;
+            const char* type_uri = p->get_atom_type_uri(atom->type);
+            
+            printf("  Event at frame %lu, size=%u, type=%u", 
+                   frames, atom->size, atom->type);
+            if (type_uri) {
+                printf(" (%s)", type_uri);
+            }
+            printf("\n");
+            
+            // Try to parse as patch:Set message
+            LV2Plugin::AtomProperty prop;
+            if (p->read_patch_set(atom, prop)) {
+                printf("    patch:Set property: %s\n", prop.property_uri.c_str());
+                printf("    Value type URID: %u, size: %u\n", 
+                       prop.value_type, prop.value_size);
+                
+                // Print value based on type
+                const char* value_type_uri = p->get_atom_type_uri(prop.value_type);
+                if (value_type_uri && strcmp(value_type_uri, LV2_ATOM__Float) == 0) {
+                    float val = *(const float*)prop.value_data;
+                    printf("    Float value: %f\n", val);
+                } else if (value_type_uri && strcmp(value_type_uri, LV2_ATOM__Int) == 0) {
+                    int32_t val = *(const int32_t*)prop.value_data;
+                    printf("    Int value: %d\n", val);
+                } else if (value_type_uri &&
+                          (strcmp(value_type_uri, LV2_ATOM__String) == 0 ||
+                           strcmp(value_type_uri, LV2_ATOM__Path) == 0)) {
+                    printf("    String/Path value: %s\n", (const char*)prop.value_data);
+                } else {
+                    printf("    Value type: %s\n", value_type_uri ? value_type_uri : "(unknown)");
+                }
+            }
+        };
+        
+        plugin.read_atom_sequence(notify_port, atom_callback, &plugin);
+    }
+
     
     // Other atom message examples
     printf("\n=== Other atom message types ===\n");
