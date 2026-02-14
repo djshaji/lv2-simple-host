@@ -174,6 +174,15 @@ private:
 
 class LV2Plugin {
 public:
+    // Port type flags (can be combined with bitwise OR)
+    enum PortType {
+        PORT_AUDIO = 1,
+        PORT_CONTROL = 2,
+        PORT_INPUT = 4,
+        PORT_OUTPUT = 8,
+        PORT_ATOM = 16
+    };
+    
     LV2Plugin(const char* plugin_uri, double sample_rate, uint32_t buffer_size);
     ~LV2Plugin();
     
@@ -196,9 +205,25 @@ public:
     bool is_input_port(uint32_t port_index) const;
     bool is_output_port(uint32_t port_index) const;
     bool is_audio_port(uint32_t port_index) const;
+    bool is_atom_port(uint32_t port_index) const;
+    
+    // Get combined port type flags (e.g., PORT_CONTROL | PORT_INPUT)
+    uint32_t get_port_type_flags(uint32_t port_index) const;
+    
+    // Get the atom buffer type URI for atom ports (e.g., atom:Sequence)
+    // Returns nullptr if not an atom port or type unknown
+    const char* get_atom_buffer_type(uint32_t port_index) const;
     
     // Audio port connection
     void connect_audio_port(uint32_t port_index, float* buffer);
+    
+    // Atom port management
+    bool allocate_atom_buffers(uint32_t buffer_size = 4096);
+    void send_atom_path(uint32_t port_index, const char* property_uri, const char* path);
+    void send_atom_string(uint32_t port_index, const char* property_uri, const char* string);
+    void send_atom_uri(uint32_t port_index, const char* property_uri, const char* uri);
+    void send_atom_float(uint32_t port_index, const char* property_uri, float value);
+    void send_atom_int(uint32_t port_index, const char* property_uri, int32_t value);
     
     // Properties (complex types: PATH, STRING, URI, etc.)
     bool has_property(const char* property_uri) const;
@@ -243,20 +268,15 @@ private:
     LV2_Log_Log _log;
     
     // Port data
-    enum PortType {
-        PORT_AUDIO = 1,
-        PORT_CONTROL = 2,
-        PORT_INPUT = 4,
-        PORT_OUTPUT = 8,
-        PORT_ATOM = 16
-    };
-    
     struct PortInfo {
         uint32_t index;
         std::string symbol;
         uint32_t type_flags;
         float* buffer;  // For control ports
         float default_value;
+        std::string atom_buffer_type;  // URI of atom:bufferType, if applicable
+        uint8_t* atom_buffer;  // For atom ports
+        uint32_t atom_buffer_size;  // Size of atom buffer
     };
     
     std::vector<PortInfo> _ports;
@@ -283,8 +303,11 @@ private:
     bool init_features();
     bool discover_ports();
     void connect_control_ports();
-    bool forge_property_set(const char* property_uri, const Variant& value, 
-                           uint8_t* buffer, size_t buffer_size);
+    void connect_atom_ports();
+    void clear_atom_buffers();
+    bool forge_patch_set(uint8_t* buffer, uint32_t buffer_size,
+                        const char* property_uri, LV2_URID value_type, 
+                        uint32_t value_size, const void* value);
     
     void set_error(const char* msg);
     

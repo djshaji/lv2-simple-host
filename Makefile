@@ -20,6 +20,7 @@ LIB_SHARED = lib$(LIB_NAME).so
 LIB_STATIC = lib$(LIB_NAME).a
 EXAMPLE = lv2_example
 HOST = lv2_host
+TEST = test
 GTK4_HOST = lv2_gtk4_host
 GTK4_HDR = lv2_gtk4_host.h
 
@@ -29,6 +30,7 @@ LIB_HDR = lv2_simple_host.h
 LIB_OBJ = lv2_simple_host.o
 EXAMPLE_SRC = lv2_example.cpp
 HOST_SRC = lv2_host.cpp
+TEST_SRC = test.cc
 GTK4_SRC = lv2_gtk4_host.cpp lv2_gtk4_main.cpp
 GTK4_OBJ = lv2_gtk4_host.o
 
@@ -89,6 +91,12 @@ host: $(LIB_SHARED) $(HOST_SRC)
 	@echo "Built host application: $(HOST)"
 	@echo "Run with: LD_LIBRARY_PATH=. ./$(HOST)"
 
+# Build test application (linked against shared library)
+test: $(LIB_SHARED) $(TEST_SRC)
+	$(CXX) $(CXXFLAGS) $(TEST_SRC) -o $(TEST) -L. -l:$(LIB_SHARED) $(LDFLAGS)
+	@echo "Built test application: $(TEST)"
+	@echo "Run with: LD_LIBRARY_PATH=. ./$(TEST)"
+
 # Build GTK4 host (if GTK4 is available)
 gtk4-host: $(LIB_SHARED) $(GTK4_SRC) $(GTK4_HDR)
 ifeq ($(HAS_GTK4),1)
@@ -107,6 +115,10 @@ run: example
 # Run host
 run-host: host
 	LD_LIBRARY_PATH=. ./$(HOST)
+
+# Run test
+run-test: test
+	LD_LIBRARY_PATH=. ./$(TEST)
 
 # Run GTK4 host
 run-gtk4-host: gtk4-host
@@ -136,7 +148,7 @@ uninstall:
 
 # Clean build artifacts
 clean:
-	rm -f $(LIB_OBJ) $(LIB_SHARED) $(LIB_STATIC) $(EXAMPLE) $(HOST) $(GTK4_HOST) $(GTK4_OBJ)
+	rm -f $(LIB_OBJ) $(LIB_SHARED) $(LIB_STATIC) $(EXAMPLE) $(HOST) $(TEST) $(GTK4_HOST) $(GTK4_OBJ)
 	@echo "Cleaned build artifacts"
 
 # Check dependencies
@@ -180,4 +192,4 @@ debug:
 # Help
 help: info
 
-.PHONY: all lib example example-static host gtk4-host run run-host run-gtk4-host install uninstall clean check-deps info debug help
+.PHONY: all lib example example-static host test gtk4-host run run-host run-test run-gtk4-host install uninstall clean check-deps info debug help
