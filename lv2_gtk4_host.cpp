@@ -7,8 +7,9 @@
 #include <sstream>
 #include <iostream>
 
-namespace LV2GTK4Host {
 
+namespace LV2GTK4Host {
+json PluginHostWindow::plugins_json; // For storing plugin metadata loaded from JSON file
 // ============================================================================
 // ParameterControl Implementation
 // ============================================================================
@@ -325,7 +326,10 @@ void PluginHostWindow::build_ui() {
     
     _controls_container = GTK_BOX(gtk_box_new(GTK_ORIENTATION_VERTICAL, 0));
     gtk_scrolled_window_set_child(_controls_scrolled, GTK_WIDGET(_controls_container));
-    
+
+    gtk_widget_set_hexpand(GTK_WIDGET(_controls_scrolled), TRUE);
+    gtk_widget_set_vexpand(GTK_WIDGET(_controls_scrolled), TRUE);
+
     gtk_box_append(_controls_box, GTK_WIDGET(_controls_scrolled));
     gtk_notebook_append_page(_notebook, GTK_WIDGET(_controls_box),
                             gtk_label_new("Controls"));
@@ -338,7 +342,8 @@ void PluginHostWindow::build_ui() {
     
     _ports_container = GTK_BOX(gtk_box_new(GTK_ORIENTATION_VERTICAL, 0));
     gtk_scrolled_window_set_child(_ports_scrolled, GTK_WIDGET(_ports_container));
-    
+    gtk_widget_set_hexpand(GTK_WIDGET(_ports_scrolled), TRUE);
+    gtk_widget_set_vexpand(GTK_WIDGET(_ports_scrolled), TRUE);
     gtk_box_append(_ports_box, GTK_WIDGET(_ports_scrolled));
     gtk_notebook_append_page(_notebook, GTK_WIDGET(_ports_box),
                             gtk_label_new("Ports"));
@@ -392,11 +397,16 @@ void PluginHostWindow::populate_plugin_list() {
     for (const auto& uri : plugins) {
         std::string name = LV2SimpleHost::get_plugin_name(_world, uri.c_str());
         if (name.empty()) name = uri;
-        std::string display = name + " (" + uri + ")";
+        std::string display = name;
         gtk_combo_box_text_append(_plugin_combo, uri.c_str(), display.c_str());
+
+        plugins_json[name] = std::string(uri); // Store in JSON for potential future use
     }
     
     gtk_combo_box_set_active(GTK_COMBO_BOX(_plugin_combo), 0);
+    std::cout << plugins_json.dump(2) << "\n";
+    std::cout << "Discovered " << plugins_json.size() << " plugins\n";
+
 }
 
 void PluginHostWindow::clear_controls() {
@@ -515,10 +525,15 @@ void PluginHostWindow::hide() {
 void PluginHostWindow::on_load_clicked(GtkButton* button, gpointer user_data) {
     PluginHostWindow* self = static_cast<PluginHostWindow*>(user_data);
     
-    gchar* uri = gtk_combo_box_text_get_active_text(self->_plugin_combo);
-    if (uri) {
-        self->load_plugin(uri);
-        g_free(uri);
+    std::cout << plugins_json.dump(2) << "\n";
+    gchar* name = gtk_combo_box_text_get_active_text(self->_plugin_combo);
+    if (name) {
+        std::string uri = plugins_json[name];
+        std::cout << "Loading plugin: " << name << " (" << uri << ")\n";
+        if (!self->load_plugin(uri.c_str())) {
+            self->show_error_dialog("Failed to load plugin");
+        }
+        g_free(name);
     }
 }
 

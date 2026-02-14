@@ -6,6 +6,7 @@
 #ifndef LV2_GTK4_HOST_H
 #define LV2_GTK4_HOST_H
 
+#include "json.hpp"
 #include "lv2_simple_host.h"
 #include <gtk/gtk.h>
 #include <memory>
@@ -16,6 +17,8 @@
 #include <atomic>
 #include <mutex>
 #include <functional>
+
+using json = nlohmann::json;
 
 namespace LV2GTK4Host {
 
@@ -158,6 +161,7 @@ public:
     LV2SimpleHost::LV2Plugin* get_plugin() { return _plugin.get(); }
     
 private:
+    static json plugins_json; // For storing plugin metadata loaded from JSON file
     // Main window and components
     GtkApplicationWindow* _window;
     GtkNotebook* _notebook;
