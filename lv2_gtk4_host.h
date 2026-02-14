@@ -18,6 +18,10 @@
 #include <mutex>
 #include <functional>
 
+#ifdef ENABLE_JACK
+#include <jack/jack.h>
+#endif
+
 using json = nlohmann::json;
 
 namespace LV2GTK4Host {
@@ -128,6 +132,69 @@ private:
 };
 
 // ============================================================================
+// JACK Client (Audio I/O)
+// ============================================================================
+
+#ifdef ENABLE_JACK
+/**
+ * @brief JACK audio client for connecting LV2 plugin to JACK
+ * 
+ * Manages JACK ports, audio buffers, and real-time processing.
+ * Automatically connects to the first available audio ports.
+ */
+class JackClient {
+public:
+    JackClient();
+    ~JackClient();
+    
+    // Initialize JACK client and connect
+    bool init();
+    
+    // Connect ports for a loaded plugin
+    bool connect_plugin(LV2SimpleHost::LV2Plugin* plugin);
+    
+    // Disconnect and cleanup
+    void disconnect();
+    
+    // Check if connected
+    bool is_connected() const { return _client != nullptr; }
+    
+    // Get client status
+    const std::string& get_status() const { return _status; }
+    
+private:
+    jack_client_t* _client;
+    LV2SimpleHost::LV2Plugin* _plugin;
+    std::vector<jack_port_t*> _input_ports;
+    std::vector<jack_port_t*> _output_ports;
+    std::string _status;
+    
+    // JACK process callback (static, bridges to instance method)
+    static int process_callback(jack_nframes_t nframes, void* arg);
+    int process(jack_nframes_t nframes);
+    
+    // Helper methods
+    void auto_connect_ports();
+    void cleanup_ports();
+    void set_status(const std::string& msg);
+};
+#else
+/**
+ * @brief Stub JACK client when JACK support is disabled
+ */
+class JackClient {
+public:
+    JackClient() {}
+    ~JackClient() {}
+    bool init() { return false; }
+    bool connect_plugin(LV2SimpleHost::LV2Plugin* plugin) { return false; }
+    void disconnect() {}
+    bool is_connected() const { return false; }
+    const std::string& get_status() const { static std::string s("JACK disabled"); return s; }
+};
+#endif // ENABLE_JACK
+
+// ============================================================================
 // Plugin Host Window
 // ============================================================================
 
@@ -196,6 +263,9 @@ private:
     // Loaded plugin
     std::unique_ptr<LV2SimpleHost::LV2Plugin> _plugin;
     LilvWorld* _world;
+    
+    // JACK audio client
+    std::unique_ptr<JackClient> _jack_client;
     
     // Synchronization
     std::mutex _plugin_mutex;

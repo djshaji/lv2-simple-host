@@ -6,10 +6,242 @@
 #include <cstring>
 #include <sstream>
 #include <iostream>
+#include <algorithm>
 
 
 namespace LV2GTK4Host {
 json PluginHostWindow::plugins_json; // For storing plugin metadata loaded from JSON file
+
+// ============================================================================
+// JackClient Implementation (when ENABLE_JACK is defined)
+// ============================================================================
+
+#ifdef ENABLE_JACK
+
+JackClient::JackClient()
+    : _client(nullptr)
+    , _plugin(nullptr)
+{
+    set_status("Not connected");
+}
+
+JackClient::~JackClient() {
+    disconnect();
+}
+
+bool JackClient::init() {
+    if (_client) {
+        set_status("Already connected to JACK");
+        return true;
+    }
+    
+    jack_status_t status;
+    _client = jack_client_open("lv2-host", JackNullOption, &status);
+    
+    if (_client == nullptr) {
+        if (status & JackServerFailed) {
+            set_status("JACK server is not running");
+        } else if (status & JackInvalidOption) {
+            set_status("Invalid JACK options");
+        } else {
+            set_status("Failed to connect to JACK");
+        }
+        return false;
+    }
+    
+    // Set process callback
+    jack_set_process_callback(_client, process_callback, this);
+    
+    set_status("Connected to JACK");
+    return true;
+}
+
+bool JackClient::connect_plugin(LV2SimpleHost::LV2Plugin* plugin) {
+    if (!_client) {
+        set_status("Not connected to JACK");
+        return false;
+    }
+    
+    if (!plugin) {
+        return false;
+    }
+    
+    cleanup_ports();
+    _plugin = plugin;
+    
+    // Get sample rate and buffer size from JACK
+    jack_nframes_t sr = jack_get_sample_rate(_client);
+    jack_nframes_t bs = jack_get_buffer_size(_client);
+    
+    std::cout << "JACK: sample_rate=" << sr << ", buffer_size=" << bs << "\n";
+    
+    // Create ports for each audio port in the plugin
+    uint32_t port_index = 0;
+    for (uint32_t i = 0; i < plugin->num_ports(); ++i) {
+        if (plugin->is_audio_port(i)) {
+            const char* symbol = plugin->port_symbol(i);
+            std::string port_name = "audio_" + std::string(symbol);
+            
+            if (plugin->is_input_port(i)) {
+                jack_port_t* port = jack_port_register(_client, port_name.c_str(),
+                                                        JACK_DEFAULT_AUDIO_TYPE,
+                                                        JackPortIsInput, 0);
+                if (port) {
+                    _input_ports.push_back(port);
+                    std::cout << "JACK: Created input port: " << port_name << "\n";
+                }
+            } else if (plugin->is_output_port(i)) {
+                jack_port_t* port = jack_port_register(_client, port_name.c_str(),
+                                                        JACK_DEFAULT_AUDIO_TYPE,
+                                                        JackPortIsOutput, 0);
+                if (port) {
+                    _output_ports.push_back(port);
+                    std::cout << "JACK: Created output port: " << port_name << "\n";
+                }
+            }
+        }
+    }
+    
+    // Activate client
+    if (jack_activate(_client)) {
+        set_status("Failed to activate JACK client");
+        cleanup_ports();
+        return false;
+    }
+    
+    // Auto-connect to first available ports
+    auto_connect_ports();
+    
+    set_status("Plugin connected to JACK");
+    return true;
+}
+
+void JackClient::disconnect() {
+    if (_client) {
+        jack_deactivate(_client);
+        cleanup_ports();
+        jack_client_close(_client);
+        _client = nullptr;
+        _plugin = nullptr;
+    }
+    set_status("Disconnected");
+}
+
+void JackClient::cleanup_ports() {
+    if (!_client) return;
+    
+    for (auto port : _input_ports) {
+        jack_port_unregister(_client, port);
+    }
+    for (auto port : _output_ports) {
+        jack_port_unregister(_client, port);
+    }
+    _input_ports.clear();
+    _output_ports.clear();
+}
+
+void JackClient::auto_connect_ports() {
+    if (!_client) return;
+    
+    // Get all available JACK ports
+    const char** ports = jack_get_ports(_client, nullptr,
+                                       JACK_DEFAULT_AUDIO_TYPE,
+                                       0);  // All ports
+    
+    if (!ports) {
+        std::cout << "JACK: No external ports found for auto-connect\n";
+        return;
+    }
+    
+    // Connect first input port to system capture
+    int external_inputs = 0;
+    for (const char** p = ports; *p; ++p) {
+        std::string port_name(*p);
+        
+        // Skip our own ports
+        if (port_name.find("lv2-host") != std::string::npos) {
+            continue;
+        }
+        
+        // Look for system capture ports (input)
+        if (port_name.find("capture") != std::string::npos && 
+            !_input_ports.empty() && external_inputs == 0) {
+            
+            std::string our_port_name = jack_port_name(_input_ports[0]);
+            if (!jack_connect(_client, port_name.c_str(), our_port_name.c_str())) {
+                std::cout << "JACK: Auto-connected " << port_name 
+                         << " -> " << our_port_name << "\n";
+                external_inputs++;
+            }
+        }
+    }
+    
+    // Connect first output port to system playback
+    for (const char** p = ports; *p; ++p) {
+        std::string port_name(*p);
+        
+        // Skip our own ports
+        if (port_name.find("lv2-host") != std::string::npos) {
+            continue;
+        }
+        
+        // Look for system playback ports (output)
+        if (port_name.find("playback") != std::string::npos && 
+            !_output_ports.empty()) {
+            
+            std::string our_port_name = jack_port_name(_output_ports[0]);
+            if (!jack_connect(_client, our_port_name.c_str(), port_name.c_str())) {
+                std::cout << "JACK: Auto-connected " << our_port_name 
+                         << " -> " << port_name << "\n";
+                break;
+            }
+        }
+    }
+    
+    jack_free(ports);
+}
+
+void JackClient::set_status(const std::string& msg) {
+    _status = msg;
+    std::cout << "JACK Status: " << msg << "\n";
+}
+
+int JackClient::process_callback(jack_nframes_t nframes, void* arg) {
+    return static_cast<JackClient*>(arg)->process(nframes);
+}
+
+int JackClient::process(jack_nframes_t nframes) {
+    if (!_plugin) return 0;
+    
+    // Get input buffers from JACK
+    uint32_t audio_input_idx = 0;
+    uint32_t audio_output_idx = 0;
+    
+    for (uint32_t i = 0; i < _plugin->num_ports(); ++i) {
+        if (!_plugin->is_audio_port(i)) continue;
+        
+        if (_plugin->is_input_port(i)) {
+            if (audio_input_idx < _input_ports.size()) {
+                float* buffer = (float*)jack_port_get_buffer(_input_ports[audio_input_idx], nframes);
+                _plugin->connect_audio_port(i, buffer);
+                audio_input_idx++;
+            }
+        } else if (_plugin->is_output_port(i)) {
+            if (audio_output_idx < _output_ports.size()) {
+                float* buffer = (float*)jack_port_get_buffer(_output_ports[audio_output_idx], nframes);
+                _plugin->connect_audio_port(i, buffer);
+                audio_output_idx++;
+            }
+        }
+    }
+    
+    // Run the plugin for the JACK buffer size
+    _plugin->run(nframes);
+    
+    return 0;
+}
+
+#endif // ENABLE_JACK
 // ============================================================================
 // ParameterControl Implementation
 // ============================================================================
@@ -265,6 +497,13 @@ bool PluginHostWindow::init() {
         return false;
     }
     
+    // Initialize JACK client
+    _jack_client = std::unique_ptr<JackClient>(new JackClient());
+    if (!_jack_client->init()) {
+        std::cerr << "Warning: JACK initialization failed\n";
+        // Don't fail completely, JACK is optional
+    }
+    
     // Create window
     GtkApplication * app = gtk_application_new("org.acoustixaudio.lv2host", G_APPLICATION_DEFAULT_FLAGS);
     _window = GTK_APPLICATION_WINDOW(gtk_application_window_new(app));
@@ -284,6 +523,25 @@ void PluginHostWindow::build_ui() {
     // Header bar
     GtkHeaderBar* header = GTK_HEADER_BAR(gtk_header_bar_new());
     gtk_window_set_titlebar(GTK_WINDOW(_window), GTK_WIDGET(header));
+    
+    // Status bar for JACK
+    GtkBox* status_box = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12));
+    gtk_widget_set_margin_start(GTK_WIDGET(status_box), 12);
+    gtk_widget_set_margin_end(GTK_WIDGET(status_box), 12);
+    gtk_widget_set_margin_top(GTK_WIDGET(status_box), 6);
+    gtk_widget_set_margin_bottom(GTK_WIDGET(status_box), 6);
+    
+    GtkLabel* jack_label = GTK_LABEL(gtk_label_new("JACK:"));
+    gtk_label_set_markup(jack_label, "<b>JACK:</b>");
+    
+    GtkLabel* jack_status = GTK_LABEL(gtk_label_new(
+        _jack_client ? _jack_client->get_status().c_str() : "Disabled"));
+    gtk_label_set_xalign(jack_status, 0.0f);
+    gtk_widget_set_hexpand(GTK_WIDGET(jack_status), TRUE);
+    
+    gtk_box_append(status_box, GTK_WIDGET(jack_label));
+    gtk_box_append(status_box, GTK_WIDGET(jack_status));
+    gtk_box_append(main_box, GTK_WIDGET(status_box));
     
     // Plugin discovery section
     _discovery_box = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12));
@@ -503,6 +761,14 @@ bool PluginHostWindow::load_plugin(const char* uri) {
     new_plugin->activate();
     
     _plugin = std::move(new_plugin);
+    
+    // Connect to JACK if available
+    if (_jack_client) {
+        if (!_jack_client->connect_plugin(_plugin.get())) {
+            std::cout << "Warning: Failed to connect plugin to JACK\n";
+            // Don't fail, JACK is optional
+        }
+    }
     
     // Update UI
     _info_panel->set_plugin_info(_plugin.get());

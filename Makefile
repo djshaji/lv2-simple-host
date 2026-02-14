@@ -37,6 +37,17 @@ GTK4_CFLAGS = $(shell pkg-config --cflags gtk4 2>/dev/null)
 GTK4_LIBS = $(shell pkg-config --libs gtk4 2>/dev/null)
 HAS_GTK4 = $(shell pkg-config --exists gtk4 && echo 1 || echo 0)
 
+# JACK build flags (check if available)
+JACK_CFLAGS = $(shell pkg-config --cflags jack 2>/dev/null)
+JACK_LIBS = $(shell pkg-config --libs jack 2>/dev/null)
+HAS_JACK = $(shell pkg-config --exists jack && echo 1 || echo 0)
+
+# Conditional flags for JACK support
+ifeq ($(HAS_JACK),1)
+GTK4_CFLAGS += -DENABLE_JACK
+GTK4_LIBS += $(JACK_LIBS)
+endif
+
 # Default target
 ifeq ($(HAS_GTK4),1)
 all: lib example host gtk4-host
@@ -137,6 +148,7 @@ check-deps:
 	@echo ""
 	@echo "Optional dependencies:"
 	@pkg-config --exists gtk4 && echo "✓ GTK4 found (gtk4-host will be built)" || echo "⚠ GTK4 NOT FOUND (install libgtk-4-dev for GUI support)"
+	@pkg-config --exists jack && echo "✓ JACK found (audio support enabled)" || echo "⚠ JACK NOT FOUND (install libjack-dev for audio support)"
 
 # Show build variables
 info:
@@ -146,6 +158,7 @@ info:
 	@echo "  LDFLAGS   = $(LDFLAGS)"
 	@echo "  BUILD     = $(BUILD)"
 	@echo "  HAS_GTK4  = $(HAS_GTK4)"
+	@echo "  HAS_JACK  = $(HAS_JACK)"
 	@echo ""
 	@echo "Targets:"
 	@echo "  make all              - Build library, example, and host (+ GTK4 if available)"
