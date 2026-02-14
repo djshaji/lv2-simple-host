@@ -1,0 +1,4 @@
+list
+load http://calf.sourceforge.net/plugins/Compressor
+defaults
+quit

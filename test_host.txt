@@ -1,0 +1,7 @@
+list
+load http://calf.sourceforge.net/plugins/Compressor
+info
+ports
+defaults
+set threshold 0.5
+quit
