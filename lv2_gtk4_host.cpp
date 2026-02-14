@@ -13,7 +13,172 @@ namespace LV2GTK4Host {
 json PluginHostWindow::plugins_json; // For storing plugin metadata loaded from JSON file
 
 // ============================================================================
-// JackClient Implementation (when ENABLE_JACK is defined)
+// FileControl Implementation
+// ============================================================================
+
+FileControl::FileControl(const char* symbol, const char* current_path)
+    : _symbol(symbol)
+    , _current_path(current_path ? current_path : "")
+{
+    // Create container box
+    _box = GTK_BOX(gtk_box_new(GTK_ORIENTATION_VERTICAL, 6));
+    gtk_widget_set_margin_start(GTK_WIDGET(_box), 12);
+    gtk_widget_set_margin_end(GTK_WIDGET(_box), 12);
+    gtk_widget_set_margin_top(GTK_WIDGET(_box), 6);
+    gtk_widget_set_margin_bottom(GTK_WIDGET(_box), 6);
+    
+    // Create label
+    _label = GTK_LABEL(gtk_label_new(symbol));
+    gtk_label_set_xalign(_label, 0.0f);
+    gtk_label_set_markup(_label, 
+        (std::string("<b>") + symbol + "</b>").c_str());
+    
+    // Create horizontal box for button and path
+    GtkBox* hbox = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12));
+    gtk_box_set_homogeneous(hbox, FALSE);
+    
+    // Create file chooser button
+    _button = GTK_BUTTON(gtk_button_new_with_label("Browse..."));
+    
+    // Create path label
+    _path_label = GTK_LABEL(gtk_label_new(_current_path.empty() ? "(no file selected)" : _current_path.c_str()));
+    gtk_label_set_xalign(_path_label, 0.0f);
+    gtk_label_set_wrap(_path_label, TRUE);
+    gtk_widget_set_hexpand(GTK_WIDGET(_path_label), TRUE);
+    
+    // Pack horizontally
+    gtk_box_append(hbox, GTK_WIDGET(_button));
+    gtk_box_append(hbox, GTK_WIDGET(_path_label));
+    
+    // Pack vertically
+    gtk_box_append(_box, GTK_WIDGET(_label));
+    gtk_box_append(_box, GTK_WIDGET(hbox));
+    
+    // Connect signal
+    g_signal_connect(_button, "clicked",
+                    G_CALLBACK(FileControl::button_clicked),
+                    this);
+}
+
+FileControl::~FileControl() {
+    // GTK manages cleanup
+}
+
+std::string FileControl::get_path() const {
+    return _current_path;
+}
+
+void FileControl::set_path(const std::string& path) {
+    _current_path = path;
+    gtk_label_set_text(_path_label, path.empty() ? "(no file selected)" : path.c_str());
+}
+
+GtkWidget* FileControl::get_widget() const {
+    return GTK_WIDGET(_box);
+}
+
+void FileControl::button_clicked(GtkButton* button, gpointer user_data) {
+    FileControl* self = static_cast<FileControl*>(user_data);
+    
+    GtkFileDialog* dialog = gtk_file_dialog_new();
+    gtk_file_dialog_set_title(dialog, ("Select file for " + self->_symbol).c_str());
+    
+    // Set initial file if one exists
+    if (!self->_current_path.empty()) {
+        GFile* file = g_file_new_for_path(self->_current_path.c_str());
+        gtk_file_dialog_set_initial_file(dialog, file);
+        g_object_unref(file);
+    }
+    
+    // Show dialog (asynchronous)
+    gtk_file_dialog_open(dialog, GTK_WINDOW(gtk_widget_get_root(GTK_WIDGET(button))),
+                        nullptr, // cancellable
+                        [](GObject* source_object, GAsyncResult* res, gpointer user_data) {
+        GtkFileDialog* dialog = GTK_FILE_DIALOG(source_object);
+        FileControl* self = static_cast<FileControl*>(user_data);
+        
+        GError* error = nullptr;
+        GFile* file = gtk_file_dialog_open_finish(dialog, res, &error);
+        
+        if (file) {
+            char* path = g_file_get_path(file);
+            self->set_path(path);
+            
+            if (self->_path_changed_callback) {
+                self->_path_changed_callback(path);
+            }
+            
+            g_free(path);
+            g_object_unref(file);
+        } else if (error) {
+            g_error_free(error);
+        }
+        
+        g_object_unref(dialog);
+    }, self);
+}
+
+// ============================================================================
+// ToggleControl Implementation
+// ============================================================================
+
+ToggleControl::ToggleControl(const char* symbol, bool default_state)
+    : _symbol(symbol)
+{
+    // Create container box
+    _box = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12));
+    gtk_widget_set_margin_start(GTK_WIDGET(_box), 12);
+    gtk_widget_set_margin_end(GTK_WIDGET(_box), 12);
+    gtk_widget_set_margin_top(GTK_WIDGET(_box), 6);
+    gtk_widget_set_margin_bottom(GTK_WIDGET(_box), 6);
+    
+    // Create checkbox
+    _check = GTK_CHECK_BUTTON(gtk_check_button_new_with_label(symbol));
+    gtk_check_button_set_active(_check, default_state);
+    
+    gtk_box_append(_box, GTK_WIDGET(_check));
+    
+    // Connect signal
+    g_signal_connect(_check, "toggled",
+                    G_CALLBACK(ToggleControl::toggled),
+                    this);
+}
+
+ToggleControl::~ToggleControl() {
+    // GTK manages cleanup
+}
+
+bool ToggleControl::get_state() const {
+    return gtk_check_button_get_active(_check);
+}
+
+void ToggleControl::set_state(bool state, bool emit_signal) {
+    if (!emit_signal) {
+        g_signal_handlers_block_by_func(_check,
+            (gpointer)ToggleControl::toggled, this);
+    }
+    
+    gtk_check_button_set_active(_check, state);
+    
+    if (!emit_signal) {
+        g_signal_handlers_unblock_by_func(_check,
+            (gpointer)ToggleControl::toggled, this);
+    }
+}
+
+GtkWidget* ToggleControl::get_widget() const {
+    return GTK_WIDGET(_box);
+}
+
+void ToggleControl::toggled(GtkCheckButton* button, gpointer user_data) {
+    ToggleControl* self = static_cast<ToggleControl*>(user_data);
+    bool state = gtk_check_button_get_active(button);
+    
+    if (self->_toggled_callback) {
+        self->_toggled_callback(state);
+    }
+}
+
 // ============================================================================
 
 #ifdef ENABLE_JACK
@@ -76,7 +241,6 @@ bool JackClient::connect_plugin(LV2SimpleHost::LV2Plugin* plugin) {
     std::cout << "JACK: sample_rate=" << sr << ", buffer_size=" << bs << "\n";
     
     // Create ports for each audio port in the plugin
-    uint32_t port_index = 0;
     for (uint32_t i = 0; i < plugin->num_ports(); ++i) {
         if (plugin->is_audio_port(i)) {
             const char* symbol = plugin->port_symbol(i);
@@ -669,6 +833,8 @@ void PluginHostWindow::populate_plugin_list() {
 
 void PluginHostWindow::clear_controls() {
     _parameters.clear();
+    _file_controls.clear();
+    _toggle_controls.clear();
     
     GtkWidget* child = gtk_widget_get_first_child(GTK_WIDGET(_controls_container));
     while (child) {
@@ -695,6 +861,14 @@ void PluginHostWindow::update_controls() {
     _updating_parameters = true;
     clear_controls();
     
+    // Add label header for float controls
+    GtkLabel* header = GTK_LABEL(gtk_label_new(""));
+    gtk_label_set_markup(header, "<b>Audio Parameters</b>");
+    gtk_widget_set_margin_start(GTK_WIDGET(header), 12);
+    gtk_widget_set_margin_top(GTK_WIDGET(header), 12);
+    gtk_box_append(_controls_container, GTK_WIDGET(header));
+    
+    // Create controls for float control ports
     for (uint32_t i = 0; i < _plugin->num_ports(); i++) {
         if (_plugin->is_control_port(i) && _plugin->is_input_port(i)) {
             const char* symbol = _plugin->port_symbol(i);
@@ -713,6 +887,12 @@ void PluginHostWindow::update_controls() {
             _parameters.push_back(std::move(control));
         }
     }
+    
+    // Check if plugin has properties for file/path and boolean controls
+    // These would be discovered through the LV2 property system
+    
+    // Example: Add section header if we have non-control properties
+    // In a full implementation, we would enumerate plugin properties here
     
     _updating_parameters = false;
 }

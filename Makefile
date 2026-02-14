@@ -2,14 +2,14 @@
 
 # Compiler settings
 CXX = g++
-CXXFLAGS = -std=c++11 -Wall -Wextra -fPIC $(shell pkg-config --cflags lilv-0)
+CXXFLAGS = -std=c++11 -Wall -Wextra -fPIC -g $(shell pkg-config --cflags lilv-0)
 LDFLAGS = $(shell pkg-config --libs lilv-0) -lstdc++ -lm
 
 # Build type (debug or release)
 BUILD ?= release
 
 ifeq ($(BUILD),debug)
-    CXXFLAGS += -g -O0 -DDEBUG
+    CXXFLAGS += -O0 -DDEBUG
 else
     CXXFLAGS += -O3 -DNDEBUG
 endif

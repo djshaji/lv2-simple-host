@@ -84,6 +84,93 @@ private:
 };
 
 // ============================================================================
+// File Control Widget
+// ============================================================================
+
+/**
+ * @brief Widget for controlling a file/path property
+ * 
+ * Provides file chooser button for selecting files or directories.
+ */
+class FileControl {
+public:
+    FileControl(const char* symbol, const char* current_path = nullptr);
+    ~FileControl();
+    
+    // Get the selected file path
+    std::string get_path() const;
+    
+    // Set the path
+    void set_path(const std::string& path);
+    
+    // Get GTK widget for packing into parent
+    GtkWidget* get_widget() const;
+    
+    // Get property symbol
+    const std::string& symbol() const { return _symbol; }
+    
+    // Signal: emitted when path changes from user input
+    void set_path_changed_callback(std::function<void(const std::string&)> callback) {
+        _path_changed_callback = callback;
+    }
+    
+private:
+    std::string _symbol;
+    std::string _current_path;
+    
+    GtkBox* _box;           // Container
+    GtkLabel* _label;       // Property name
+    GtkButton* _button;     // File chooser button
+    GtkLabel* _path_label;  // Current path display
+    
+    std::function<void(const std::string&)> _path_changed_callback;
+    
+    static void button_clicked(GtkButton* button, gpointer user_data);
+};
+
+// ============================================================================
+// Toggle Control Widget
+// ============================================================================
+
+/**
+ * @brief Widget for controlling a boolean property
+ * 
+ * Provides a checkbox for toggling boolean values.
+ */
+class ToggleControl {
+public:
+    ToggleControl(const char* symbol, bool default_state = false);
+    ~ToggleControl();
+    
+    // Get the toggle state
+    bool get_state() const;
+    
+    // Set the toggle state
+    void set_state(bool state, bool emit_signal = false);
+    
+    // Get GTK widget for packing into parent
+    GtkWidget* get_widget() const;
+    
+    // Get property symbol
+    const std::string& symbol() const { return _symbol; }
+    
+    // Signal: emitted when state changes from user input
+    void set_toggled_callback(std::function<void(bool)> callback) {
+        _toggled_callback = callback;
+    }
+    
+private:
+    std::string _symbol;
+    
+    GtkBox* _box;           // Container
+    GtkCheckButton* _check; // Checkbox widget
+    
+    std::function<void(bool)> _toggled_callback;
+    
+    static void toggled(GtkCheckButton* button, gpointer user_data);
+};
+
+// ============================================================================
 // Port Information Widget
 // ============================================================================
 
@@ -247,6 +334,8 @@ private:
     GtkScrolledWindow* _controls_scrolled;
     GtkBox* _controls_container;
     std::vector<std::unique_ptr<ParameterControl>> _parameters;
+    std::vector<std::unique_ptr<FileControl>> _file_controls;
+    std::vector<std::unique_ptr<ToggleControl>> _toggle_controls;
     
     // Ports section
     GtkBox* _ports_box;
