@@ -56,6 +56,18 @@ int main () {
         print_port_types(&plugin, i);
     }
     
+    float in [513];
+    float out[513];
+    
+    for (int i = 0 ; i < 513; i++) {
+        in[i] = 0.1f ; //(i % 2 == 0) ? 0.5f : -0.5f; // Example input signal
+        out[i] = 0.0f;
+    }
+
+    plugin.connect_audio_port(plugin.port_index("input"), in);
+    plugin.connect_audio_port(plugin.port_index("output"), out);
+    // plugin.run(512);
+
     // Example: Send atom path to control port (port 0)
     // This is typically used for loading files like IR files, model files, etc.
     printf("\n=== Example: Sending atom path ===\n");
@@ -74,13 +86,8 @@ int main () {
         printf("\nNote: Run plugin.run() to process the message\n");
     }
 
+    // plugin.run (512);
     
-    float in [513];
-    float out[513];
-    plugin.connect_audio_port(plugin.port_index("input"), in);
-    plugin.connect_audio_port(plugin.port_index("output"), out);
-    plugin.run(512);
-
     // Example: Read atom output from notify port
     printf("\n=== Example: Reading atom output ===\n");
     uint32_t notify_port = plugin.port_index("notify");
@@ -129,12 +136,21 @@ int main () {
     }
 
     
+    plugin.run(512);
+    plugin.run(512);
+
     // Other atom message examples
     printf("\n=== Other atom message types ===\n");
     printf("plugin.send_atom_string(port, \"property:uri\", \"some text\");\n");
     printf("plugin.send_atom_uri(port, \"property:uri\", \"http://example.com\");\n");
     printf("plugin.send_atom_float(port, \"property:uri\", 1.5f);\n");
     printf("plugin.send_atom_int(port, \"property:uri\", 42);\n");
+
     
+    printf ("\n=== Test output ===\n");
+    for (int i = 0 ; i < 512; i++) {
+        printf ("out[%d] = %f\n", i, out[i]);
+    }
+
     return 0;
   }

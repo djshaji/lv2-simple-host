@@ -351,11 +351,15 @@ bool LV2Plugin::allocate_atom_buffers(uint32_t buffer_size) {
 
 void LV2Plugin::send_atom_path(uint32_t port_index, const char* property_uri, const char* path) {
     if (port_index >= _ports.size() || !(_ports[port_index].type_flags & PORT_ATOM)) {
+        printf ("Port %u is not an atom port or index out of range\n", port_index);
         return;
     }
     
     auto& port = _ports[port_index];
-    if (!port.atom_buffer) return;
+    if (!port.atom_buffer) {
+        printf ("Port %u atom buffer is not allocated\n", port_index);
+        return;
+    }
     
     LV2_URID path_type = _urid_map.urids().atom_Path;
     uint32_t path_len = strlen(path) + 1;  // Include null terminator
@@ -366,11 +370,15 @@ void LV2Plugin::send_atom_path(uint32_t port_index, const char* property_uri, co
 
 void LV2Plugin::send_atom_string(uint32_t port_index, const char* property_uri, const char* string) {
     if (port_index >= _ports.size() || !(_ports[port_index].type_flags & PORT_ATOM)) {
+        printf ("Port %u is not an atom port or index out of range\n", port_index);
         return;
     }
     
     auto& port = _ports[port_index];
-    if (!port.atom_buffer) return;
+    if (!port.atom_buffer) {
+        printf ("Port %u atom buffer is not allocated\n", port_index);
+        return;
+    }
     
     LV2_URID string_type = _urid_map.urids().atom_String;
     uint32_t string_len = strlen(string) + 1;
@@ -385,7 +393,10 @@ void LV2Plugin::send_atom_uri(uint32_t port_index, const char* property_uri, con
     }
     
     auto& port = _ports[port_index];
-    if (!port.atom_buffer) return;
+    if (!port.atom_buffer) {
+        printf ("Port %u atom buffer is not allocated\n", port_index);
+        return;
+    }
     
     LV2_URID uri_type = _urid_map.urids().atom_URI;
     uint32_t uri_len = strlen(uri) + 1;

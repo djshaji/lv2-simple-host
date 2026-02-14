@@ -21,6 +21,7 @@ LIB_STATIC = lib$(LIB_NAME).a
 EXAMPLE = lv2_example
 HOST = lv2_host
 TEST = test
+TEST_JACK = test-jack
 GTK4_HOST = lv2_gtk4_host
 GTK4_HDR = lv2_gtk4_host.h
 
@@ -31,6 +32,7 @@ LIB_OBJ = lv2_simple_host.o
 EXAMPLE_SRC = lv2_example.cpp
 HOST_SRC = lv2_host.cpp
 TEST_SRC = test.cc
+TEST_JACK_SRC = test-jack.cpp
 GTK4_SRC = lv2_gtk4_host.cpp lv2_gtk4_main.cpp
 GTK4_OBJ = lv2_gtk4_host.o
 
@@ -97,6 +99,17 @@ test: $(LIB_SHARED) $(TEST_SRC)
 	@echo "Built test application: $(TEST)"
 	@echo "Run with: LD_LIBRARY_PATH=. ./$(TEST)"
 
+# Build JACK test application (if JACK is available)
+test-jack: $(LIB_SHARED) $(TEST_JACK_SRC)
+ifeq ($(HAS_JACK),1)
+	$(CXX) $(CXXFLAGS) $(JACK_CFLAGS) $(TEST_JACK_SRC) -o $(TEST_JACK) -L. -l:$(LIB_SHARED) $(LDFLAGS) $(JACK_LIBS) -g
+	@echo "Built JACK test application: $(TEST_JACK)"
+	@echo "Run with: LD_LIBRARY_PATH=. ./$(TEST_JACK)"
+else
+	@echo "JACK not found - skipping test-jack build"
+	@echo "Install with: sudo apt install libjack-dev"
+endif
+
 # Build GTK4 host (if GTK4 is available)
 gtk4-host: $(LIB_SHARED) $(GTK4_SRC) $(GTK4_HDR)
 ifeq ($(HAS_GTK4),1)
@@ -119,6 +132,14 @@ run-host: host
 # Run test
 run-test: test
 	LD_LIBRARY_PATH=. ./$(TEST)
+
+# Run JACK test
+run-test-jack: test-jack
+ifeq ($(HAS_JACK),1)
+	./$(TEST_JACK)
+else
+	@echo "JACK test not available"
+endif
 
 # Run GTK4 host
 run-gtk4-host: gtk4-host
@@ -148,7 +169,7 @@ uninstall:
 
 # Clean build artifacts
 clean:
-	rm -f $(LIB_OBJ) $(LIB_SHARED) $(LIB_STATIC) $(EXAMPLE) $(HOST) $(TEST) $(GTK4_HOST) $(GTK4_OBJ)
+	rm -f $(LIB_OBJ) $(LIB_SHARED) $(LIB_STATIC) $(EXAMPLE) $(HOST) $(TEST) $(TEST_JACK) $(GTK4_HOST) $(GTK4_OBJ)
 	@echo "Cleaned build artifacts"
 
 # Check dependencies
@@ -192,4 +213,4 @@ debug:
 # Help
 help: info
 
-.PHONY: all lib example example-static host test gtk4-host run run-host run-test run-gtk4-host install uninstall clean check-deps info debug help
+.PHONY: all lib example example-static host test test-jack gtk4-host run run-host run-test run-test-jack run-gtk4-host install uninstall clean check-deps info debug help
